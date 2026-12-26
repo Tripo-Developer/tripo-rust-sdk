@@ -94,6 +94,21 @@ async fn list_tasks_returns_tasks_keyed_by_id_and_missed() {
 }
 
 #[tokio::test]
+async fn list_tasks_accepts_the_null_missed_sent_when_every_task_is_found() {
+    let (_server, client) = recording_server(json!({
+        "code": 0,
+        "data": {
+            "tasks": { "task_a": { "task_id": "task_a", "type": "text_to_image", "status": "success" } },
+            "missed": null
+        }
+    }))
+    .await;
+    let list = client.list_tasks(&["task_a".into()]).await.unwrap();
+    assert!(list.tasks.contains_key("task_a"));
+    assert!(list.missed.is_empty());
+}
+
+#[tokio::test]
 async fn list_tasks_rejects_more_than_the_server_limit() {
     let (server, client) = task_server().await;
     let ids = vec!["task".to_string(); MAX_LIST_TASKS + 1];

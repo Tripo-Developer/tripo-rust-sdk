@@ -1,7 +1,7 @@
 //! Data models shared across the Tripo3D v3 API surface.
 
 use crate::constants::TaskStatus;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -133,15 +133,26 @@ impl Task {
     }
 }
 
+/// Reads an explicit `null` as the type's default. `#[serde(default)]` alone
+/// only covers a missing key.
+fn null_as_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// `POST /v3/tasks/list` response payload.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct TaskList {
     /// Snapshots of the tasks the server found, keyed by `task_id`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub tasks: HashMap<String, Task>,
     /// Requested IDs the server could not find: unknown, expired, or
-    /// created with a different API key.
-    #[serde(default)]
+    /// created with a different API key. The server sends `null` when it
+    /// found every task, which reads as an empty list.
+    #[serde(default, deserialize_with = "null_as_default")]
     pub missed: Vec<String>,
 }
 
@@ -180,7 +191,8 @@ pub struct PresignedUpload {
     pub presigned_url: String,
     /// Refers to the uploaded file once the PUT has succeeded.
     pub file_token: String,
-    /// Lifetime of `presigned_url` in seconds.
+    /// Expiry in seconds as reported by the server. It currently does not
+    /// match the signature's real lifetime, so upload right away.
     pub expires_in: u64,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
