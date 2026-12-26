@@ -358,7 +358,7 @@ match client.text_to_model(params).await {
         eprintln!("API error {code}: {message:?} — {suggestion:?} (request_id={request_id:?})");
     }
     // Only from the chat methods.
-    Err(Error::Chat { code, message, .. }) => eprintln!("Chat error {code:?}: {message}"),
+    Err(Error::Chat(e)) => eprintln!("Chat error {:?}: {}", e.code, e.message),
     Err(Error::Task { task }) => {
         eprintln!("Task {} failed: {:?}", task.task_id, task.error_message);
     }

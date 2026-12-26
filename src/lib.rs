@@ -46,7 +46,7 @@ pub use constants::{
     texture_version, view, AnimOutFormat, Animation, OutputFormat, RigSpec, RigType, TaskStatus,
     TextureFormat, DEFAULT_BASE_URL,
 };
-pub use error::{Error, Result};
+pub use error::{ChatError, Error, Result};
 pub use models::{
     Balance, FileDescriptor, FileInput, MultiviewPrompt, MultiviewTaskRef, ObjectRef,
     PresignedUpload, Printable, SegmentMask, SegmentMaskMessage, SegmentMaskReply,

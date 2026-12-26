@@ -10,7 +10,7 @@
 //!   - Parse the standard `{ code, data, message, suggestion }` envelope and
 //!     surface [`crate::Error::Api`] / [`crate::Error::Request`] as needed.
 
-use crate::error::{Error, Result};
+use crate::error::{ChatError, Error, Result};
 use crate::models::Envelope;
 use rand::Rng;
 use reqwest::{Method, StatusCode};
@@ -365,7 +365,7 @@ impl HttpClient {
                         let retry_after = retry_after(&response);
                         let error = openai_error(response, safety, idempotent).await;
                         // Waiting does not refill an empty balance.
-                        let hopeless = matches!(&error, Error::Chat { code: Some(c), .. } if c == "insufficient_quota");
+                        let hopeless = matches!(&error, Error::Chat(e) if e.code.as_deref() == Some("insufficient_quota"));
                         if can_retry(safety, idempotent) && attempt < total_attempts && !hopeless {
                             tokio::time::sleep(backoff(attempt, retry_after)).await;
                             continue;
@@ -473,14 +473,14 @@ pub(crate) fn parse_chat_error(
         param: Option<String>,
     }
     let Body { error } = serde_json::from_slice(body).ok()?;
-    Some(Error::Chat {
+    Some(Error::Chat(Box::new(ChatError {
         code: error.code,
         error_type: error.error_type,
         message: error.message.unwrap_or_default(),
         param: error.param,
         status: Some(status),
         request_id,
-    })
+    })))
 }
 
 fn is_idempotent_method(method: &Method) -> bool {

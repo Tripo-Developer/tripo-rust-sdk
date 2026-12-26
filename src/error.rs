@@ -45,22 +45,8 @@ pub enum Error {
 
     /// An error reported by the chat endpoints, which use the OpenAI error
     /// format instead of the one behind [`Error::Api`].
-    #[error("Tripo chat error ({}): {message}{}{}", code.as_deref().or(error_type.as_deref()).unwrap_or("unknown"), param.as_deref().map(|p| format!(" (param={p})")).unwrap_or_default(), request_id.as_deref().map(|r| format!(" (request_id={r})")).unwrap_or_default())]
-    Chat {
-        /// A string such as `"model_not_found"`; see
-        /// [`chat_error`](crate::constants::chat_error). Some errors carry
-        /// only an `error_type`.
-        code: Option<String>,
-        error_type: Option<String>,
-        message: String,
-        /// The rejected request field, if any.
-        param: Option<String>,
-        /// 200 when the model failed after streaming had started.
-        status: Option<u16>,
-        /// Identifies the failed request; quote it when contacting Tripo3D
-        /// support.
-        request_id: Option<String>,
-    },
+    #[error(transparent)]
+    Chat(Box<ChatError>),
 
     /// A task reached a non-successful terminal state
     /// (`failed` / `cancelled` / `banned` / `expired`).
@@ -104,3 +90,22 @@ impl Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The content of an [`Error::Chat`].
+#[derive(Debug, Clone, Default, Error)]
+#[error("Tripo chat error ({}): {message}{}{}", code.as_deref().or(error_type.as_deref()).unwrap_or("unknown"), param.as_deref().map(|p| format!(" (param={p})")).unwrap_or_default(), request_id.as_deref().map(|r| format!(" (request_id={r})")).unwrap_or_default())]
+pub struct ChatError {
+    /// A string such as `"model_not_found"`; see
+    /// [`chat_error`](crate::constants::chat_error). Some errors carry only
+    /// an `error_type`.
+    pub code: Option<String>,
+    pub error_type: Option<String>,
+    pub message: String,
+    /// The rejected request field, if any.
+    pub param: Option<String>,
+    /// 200 when the model failed after streaming had started.
+    pub status: Option<u16>,
+    /// Identifies the failed request; quote it when contacting Tripo3D
+    /// support.
+    pub request_id: Option<String>,
+}

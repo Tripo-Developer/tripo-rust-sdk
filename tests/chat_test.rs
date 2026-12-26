@@ -187,7 +187,7 @@ async fn stream_chat_completion_reports_failures() {
         stream("data: {\"error\":{\"message\":\"boom\",\"code\":\"upstream_error\"}}\n\n".into())
             .await;
     assert!(
-        matches!(&result, Err(Error::Chat { code: Some(c), status: Some(200), .. }) if c == chat_error::UPSTREAM),
+        matches!(&result, Err(Error::Chat(e)) if e.status == Some(200) && e.code.as_deref() == Some(chat_error::UPSTREAM)),
         "{result:?}"
     );
     let (result, ..) = stream("data: {\"id\":\"c\",\"choices\":[]}\n\n".into()).await;
@@ -244,20 +244,13 @@ async fn chat_errors_are_typed_and_retried_only_when_it_helps() {
                 .set_body_json(json!({ "error": error })),
         )
         .await;
-        let Error::Chat {
-            code,
-            param,
-            status: got,
-            request_id,
-            ..
-        } = err
-        else {
+        let Error::Chat(err) = err else {
             panic!("expected Error::Chat, got {err}");
         };
-        assert_eq!(code.as_deref(), error["code"].as_str());
-        assert_eq!(param.as_deref(), error["param"].as_str());
-        assert_eq!(got, Some(status));
-        assert_eq!(request_id.as_deref(), Some("r1"));
+        assert_eq!(err.code.as_deref(), error["code"].as_str());
+        assert_eq!(err.param.as_deref(), error["param"].as_str());
+        assert_eq!(err.status, Some(status));
+        assert_eq!(err.request_id.as_deref(), Some("r1"));
         assert_eq!(calls, expected_calls, "{error}");
     }
     // A bare 502 from a proxy says nothing about billing.

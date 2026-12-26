@@ -356,7 +356,7 @@ match client.text_to_model(params).await {
         eprintln!("API 错误 {code}：{message:?} — {suggestion:?}（request_id={request_id:?}）");
     }
     // 只有对话方法会返回
-    Err(Error::Chat { code, message, .. }) => eprintln!("对话错误 {code:?}：{message}"),
+    Err(Error::Chat(e)) => eprintln!("对话错误 {:?}：{}", e.code, e.message),
     Err(Error::Task { task }) => {
         eprintln!("任务 {} 失败：{:?}", task.task_id, task.error_message);
     }
