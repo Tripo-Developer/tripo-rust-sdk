@@ -109,6 +109,7 @@ Every generation method returns a `task_id` (`String`). Use `wait_for_task()` / 
 | `image_to_multiview(params)` | `POST /generation/image-to-multiview` | Image → 4-view sheet |
 | `edit_multiview(params)` | `POST /generation/edit-multiview` | Refine multiview output |
 | `image_to_splat(params)` | `POST /generation/image-to-splat` | Single image → 3D Gaussian splat (`.splat`) |
+| `image_to_depth(params)` | `POST /generation/image-to-depth` | Single image → depth map; result in `output.depth_image_url` |
 
 ### Model post-processing
 
@@ -122,6 +123,11 @@ Every generation method returns a `task_id` (`String`). Use `wait_for_task()` / 
 | `complete_mesh(params)` | `POST /mesh/complete` | Mesh completion / repair |
 | `decimate_mesh(params)` | `POST /mesh/decimate` | Retopology / face-count reduction |
 | `mesh_uv(params)` | `POST /mesh/uv` | Re-unwrap UVs, remapping textures / rig / animations; also returns a UV layout preview |
+| `print_autofix(params)` | `POST /mesh/print-autofix` | Printability check (free), with optional repair (10 credits when it produces a new model); check result in `output.printable` |
+| `create_segment_mask_session(params)` | `POST /mesh/segment-mask/sessions` | Open a chat session that draws a segmentation mask for an image; see [Interactive segmentation masks](#interactive-segmentation-masks) |
+| `send_segment_mask_message(session_id, content)` | `POST /mesh/segment-mask/sessions/{session_id}/messages` | Send one instruction; the reply is text or a new mask version |
+| `get_segment_mask_session(session_id)` | `GET /mesh/segment-mask/sessions/{session_id}` | Fetch the session with all its masks and messages |
+| `finish_segment_mask_session(session_id, mask_version)` | `POST /mesh/segment-mask/sessions/{session_id}/finish` | Pick a mask version, close the session and settle its credits |
 
 ### Animation
 
@@ -145,6 +151,7 @@ Every generation method returns a `task_id` (`String`). Use `wait_for_task()` / 
 | `presign_upload(format)` | `POST /files/presign` | Reserve a `file_token` and a storage URL to PUT to |
 | `get_balance()` | `GET /account/balance` | Account credit balance |
 | `get_usage(opts)` | `GET /account/usage` | Credits consumed per task, newest first (`limit` up to 200, `offset`) |
+| `get_usage_history(opts)` | `GET /account/usage/history` | Per-task usage in a time window of up to 31 days, with amounts and labels; cursor-paged |
 | `download_model(&task)` | — | Download the primary model URL into a `Vec<u8>` |
 | `webhook::verify_webhook(payload, header, secret, opts)` | — | Verify and decode a webhook delivery |
 
@@ -217,6 +224,64 @@ let import_id = client.import_model(ImportModelParams::new(uploaded.file_token))
 client.wait_for_task(&import_id, WaitOptions::default()).await?;
 let rig_id = client.rig_model(RigModelParams::new(import_id)).await?;
 ```
+
+### Interactive segmentation masks
+
+A mask session lets you describe in plain language how an image should be split into parts, review the mask, and ask for changes. The chosen mask then drives `segment_mesh`:
+
+```rust
+use tripo3d_sdk::params::{SegmentMaskSessionParams, SegmentMeshParams};
+use tripo3d_sdk::segment_mask_reply;
+
+let session = client
+    .create_segment_mask_session(SegmentMaskSessionParams::new(image_token))
+    .await?;
+
+// Drawing a mask usually takes 30–90 seconds.
+let reply = client
+    .send_segment_mask_message_with_progress(&session.session_id, "Split the base and the posts into separate parts", |text| println!("{text}"))
+    .await;
+
+// Always finish the session, even after an error: that is what settles the bill.
+let version = match &reply {
+    Ok(r) if r.reply_type == segment_mask_reply::MASK => r.mask_version,
+    _ => None,
+};
+let result = client
+    .finish_segment_mask_session(&session.session_id, version)
+    .await?;
+println!("credits charged: {}", result.charged_credits);
+
+// The session ID works as the reference image once a version was picked.
+if version.is_some() {
+    let segment_id = client
+        .segment_mesh(SegmentMeshParams {
+            ref_image: Some(session.session_id.clone()),
+            ..SegmentMeshParams::new(model_id)
+        })
+        .await?;
+}
+```
+
+Opening a session holds 200 credits. Finishing charges 15 per mask plus 4 per turn, at most 200, and releases the rest; pass `None` as the version to close without picking a mask. A session is limited to 8 masks, 20 turns and 20 minutes. Messages wait up to 300 seconds regardless of a shorter client timeout, and are never resent automatically after an ambiguous failure. At the mask or turn limit the reply type is `limit_reached` and the session is already settled; finishing it again just returns the same result.
+
+### Labelling tasks
+
+Every method that creates a v3 task accepts `metadata` (string key/value pairs) and `external_task_id` (your own ID). Both come back unchanged in task queries, webhooks and `get_usage_history`, which makes it easy to match Tripo tasks to your own records:
+
+```rust
+use std::collections::HashMap;
+
+let task_id = client
+    .text_to_model(TextToModelParams {
+        metadata: HashMap::from([("project".into(), "demo".into())]),
+        external_task_id: Some("order-1024".into()),
+        ..TextToModelParams::new("a wooden chair")
+    })
+    .await?;
+```
+
+They are labels only: `external_task_id` does not deduplicate submissions.
 
 ---
 
@@ -382,23 +447,27 @@ OutputFormat::Fbx;                 // serializes as "FBX"
 
 | Constant | Value | Notes |
 | --- | --- | --- |
+| `model_version::H3_5` | `v3.5-20261108` | Latest flagship: highest detail, up to 2M triangles, and the only model that accepts `upscale`. Rejects `quad` and `smart_low_poly` |
 | `model_version::H3_1` | `v3.1-20260211` | High precision; also outputs quads and smart low-poly. `text_to_model`, `image_to_model` and `multiview_to_model` send it when `model` is `None` |
 | `model_version::H3_0` | `v3.0-20250812` | Stable, advanced features |
 | `model_version::P1` | `P1-20260311` | Low-poly, clean topology |
 | `model_version::P2` | `P2-20260801` | Next-gen P series, native quad output |
 
-`quad` is accepted only by `model_version::P2` within the P series — sending it with `P1` returns a `400`. P1 also rejects `smart_low_poly`, `generate_parts`, and `geometry_quality`. Enabling `quad` also forces the output format to **FBX** instead of GLB, so derive the file extension from `model_url` rather than assuming `.glb` — use `downloaded.filename(name)` for that.
+`quad` is accepted by H3.1, H3.0 and `model_version::P2` — sending it with `P1` returns a `400`. P1 also rejects `smart_low_poly`, `generate_parts`, and `geometry_quality`. Enabling `quad` also forces the output format to **FBX** instead of GLB, so derive the file extension from `model_url` rather than assuming `.glb` — use `downloaded.filename(name)` for that.
 
 ### Texture, rigging and post-processing models
 
 | Module | Used by | Notes |
 | --- | --- | --- |
-| `texture_version::{V3_5, V3_0}` | `texture_version` on the generation endpoints, `model` on `texture_model` | Server default V3.5; V3.0 now runs as V3.5 |
+| `texture_version::{V3_5, V3_0, S1_0}` | `texture_version` on the generation endpoints, `model` on `texture_model` | Server default V3.5; V3.0 now runs as V3.5; S1.0 is the newest texture model and accepts only `standard` quality |
 | `rig_model::{V1_0, V2_5, V3_0}` | `rig_model` | `rig_model` sends `V3_0` when `model` is unset. Only V3.0 accepts `RigType::Others` and the `ActorCore` / `Unity` / `Unreal` / `Vrm` specs |
-| `decimate_model::{V1_0, V2_0, V3_0}` | `decimate_mesh` | Server default V2.0; `smart_uv` requires V3.0 |
+| `decimate_model::{V1_0, V2_0, V3_0, V4_0}` | `decimate_mesh` | Server default V2.0; `smart_uv` requires V3.0 or V4.0 |
 | `segment_model::V2` | `segment_mesh` | Server default |
 | `completion_mode::{AI_COMPLETION, QUICK_CAP}` | `complete_mesh` | AI completion (default) or a fast cap of open boundaries |
 | `fbx_preset::{BLENDER, MAX_3DS, MIXAMO, BAKE_SCALE}` | `convert_model` | FBX compatibility profile |
+| `scale_mode::{FACTOR, HEIGHT, LONGEST_SIDE}` | `convert_model` | Send together with `scale_value`: a multiplier, or a target size in **metres**. Cannot be combined with the older `scale_factor` |
+| `texture_packaging::{EMBEDDED, ZIP}` | `convert_model` | FBX output only: textures embedded in the file (default), or a ZIP holding the FBX and its texture folder |
+| `segmentation_mode::{PART, COLOR}` | `segment_mesh` | Split by part (default) or by color region; color needs `prompt` and no reference image |
 
 `RigSpec` is `#[non_exhaustive]`, so `match` on it needs a wildcard arm.
 

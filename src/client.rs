@@ -19,8 +19,8 @@
 use crate::error::{Error, Result};
 use crate::http::{HttpClient, HttpConfig, RequestOptions};
 use crate::models::{
-    validate_views, Balance, PresignedUpload, Task, TaskCreated, TaskList, UploadedFile,
-    UsageRecord,
+    validate_views, Balance, PresignedUpload, SegmentMaskReply, SegmentMaskResult,
+    SegmentMaskSession, Task, TaskCreated, TaskList, UploadedFile, UsageHistoryPage, UsageRecord,
 };
 use crate::params::*;
 use reqwest::Method;
@@ -42,6 +42,36 @@ pub struct UsageOptions {
     /// Skips that many of the most recent records.
     pub offset: Option<u32>,
 }
+
+/// A page of [`TripoClient::get_usage_history`]. Build with
+/// [`UsageHistoryOptions::new`].
+#[derive(Debug, Clone, Default)]
+pub struct UsageHistoryOptions {
+    /// Start of the window, inclusive: RFC 3339 with a UTC offset, such as
+    /// `2026-10-01T00:00:00+08:00`.
+    pub start_time: String,
+    /// End of the window, exclusive, at most 31 days after `start_time`.
+    pub end_time: String,
+    /// 1 to 100. The server defaults to 100.
+    pub page_size: Option<u32>,
+    /// `next_cursor` of the previous page. Keep the window unchanged while
+    /// paging.
+    pub cursor: Option<String>,
+}
+
+impl UsageHistoryOptions {
+    pub fn new(start_time: impl Into<String>, end_time: impl Into<String>) -> Self {
+        Self {
+            start_time: start_time.into(),
+            end_time: end_time.into(),
+            ..Default::default()
+        }
+    }
+}
+
+/// Replaces a shorter client timeout while the server runs a model: drawing a
+/// segmentation mask can take over three minutes.
+const SEGMENT_MASK_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Options accepted by [`TripoClient::new`]. All fields are optional; `api_key`
 /// falls back to the `TRIPO_API_KEY` environment variable when unset.
@@ -182,6 +212,31 @@ impl TripoClient {
             .await
     }
 
+    /// `GET /v3/account/usage/history` — tasks created in a time window with
+    /// this API key, newest first. Unlike [`TripoClient::get_usage`] it lists
+    /// successful tasks only. The server allows 60 calls per minute.
+    pub async fn get_usage_history(&self, opts: UsageHistoryOptions) -> Result<UsageHistoryPage> {
+        if opts.start_time.is_empty() || opts.end_time.is_empty() {
+            return Err(Error::invalid_argument(
+                "get_usage_history: `start_time` and `end_time` are required",
+            ));
+        }
+        let mut path = format!(
+            "/account/usage/history?start_time={}&end_time={}",
+            urlencoding_encode(&opts.start_time),
+            urlencoding_encode(&opts.end_time)
+        );
+        if let Some(page_size) = opts.page_size {
+            path.push_str(&format!("&page_size={page_size}"));
+        }
+        if let Some(cursor) = &opts.cursor {
+            path.push_str(&format!("&cursor={}", urlencoding_encode(cursor)));
+        }
+        self.http
+            .request_json(Method::GET, &path, RequestOptions::default())
+            .await
+    }
+
     // ─────────────────────────────── Files ─────────────────────────────────
 
     /// `POST /v3/files` — upload a raw file and receive a `file_token`.
@@ -222,7 +277,7 @@ impl TripoClient {
                 "/files/presign",
                 RequestOptions {
                     json: Some(&body),
-                    retries: None,
+                    ..Default::default()
                 },
             )
             .await
@@ -328,7 +383,7 @@ impl TripoClient {
                 "/tasks/list",
                 RequestOptions {
                     json: Some(&body),
-                    retries: None,
+                    ..Default::default()
                 },
             )
             .await
@@ -465,6 +520,19 @@ impl TripoClient {
             .await
     }
 
+    /// `POST /v3/generation/image-to-depth` — estimate a depth map from one
+    /// image. The finished task reports it in
+    /// [`TaskOutput::depth_image_url`](crate::models::TaskOutput::depth_image_url).
+    pub async fn image_to_depth(&self, params: ImageToDepthParams) -> Result<String> {
+        if params.input.trim().is_empty() {
+            return Err(Error::invalid_argument(
+                "image_to_depth: `input` is required (url, file_token, or task_id)",
+            ));
+        }
+        self.create_task("/generation/image-to-depth", &params)
+            .await
+    }
+
     // ───────────────────────── Image generation ─────────────────────────────
 
     /// `POST /v3/generation/text-to-image`
@@ -561,6 +629,16 @@ impl TripoClient {
                 "convert_model: `format` is required",
             ));
         }
+        if params.scale_mode.is_some() != params.scale_value.is_some() {
+            return Err(Error::invalid_argument(
+                "convert_model: `scale_mode` and `scale_value` must be set together",
+            ));
+        }
+        if params.scale_mode.is_some() && params.scale_factor.is_some() {
+            return Err(Error::invalid_argument(
+                "convert_model: `scale_mode` and `scale_factor` are mutually exclusive",
+            ));
+        }
         self.create_task("/models/convert", &params).await
     }
 
@@ -580,6 +658,18 @@ impl TripoClient {
     pub async fn segment_mesh(&self, params: SegmentMeshParams) -> Result<String> {
         if params.input.trim().is_empty() {
             return Err(Error::invalid_argument("segment_mesh: `input` is required"));
+        }
+        if params.segmentation_mode.as_deref() == Some(crate::constants::segmentation_mode::COLOR) {
+            if params.prompt.as_deref().unwrap_or("").trim().is_empty() {
+                return Err(Error::invalid_argument(
+                    "segment_mesh: `prompt` is required for segmentation_mode::COLOR",
+                ));
+            }
+            if params.ref_image.is_some() {
+                return Err(Error::invalid_argument(
+                    "segment_mesh: `ref_image` cannot be combined with segmentation_mode::COLOR",
+                ));
+            }
         }
         self.create_task("/mesh/segment", &params).await
     }
@@ -645,6 +735,161 @@ impl TripoClient {
         self.create_task("/mesh/uv", &params).await
     }
 
+    /// `POST /v3/mesh/print-autofix` — check a model for 3D printing and
+    /// optionally repair it. The finished task reports its findings in
+    /// [`TaskOutput::printable`](crate::models::TaskOutput::printable), and a
+    /// repaired model, if one was needed, in `model_url`.
+    pub async fn print_autofix(&self, params: PrintAutofixParams) -> Result<String> {
+        if params.input.trim().is_empty() {
+            return Err(Error::invalid_argument(
+                "print_autofix: `input` is required",
+            ));
+        }
+        if !(params.max_size_3d_printer.is_finite() && params.max_size_3d_printer > 0.0) {
+            return Err(Error::invalid_argument(
+                "print_autofix: `max_size_3d_printer` (millimeters) must be positive",
+            ));
+        }
+        self.create_task("/mesh/print-autofix", &params).await
+    }
+
+    // ──────────────────────── Segment mask sessions ─────────────────────────
+
+    /// `POST /v3/mesh/segment-mask/sessions` — open a conversation that turns
+    /// an image and plain-language instructions into a segmentation mask.
+    ///
+    /// The server reserves 200 credits and returns the unused part when the
+    /// session ends, so always end it with
+    /// [`TripoClient::finish_segment_mask_session`]. A session expires 20
+    /// minutes after creation.
+    pub async fn create_segment_mask_session(
+        &self,
+        params: SegmentMaskSessionParams,
+    ) -> Result<SegmentMaskSession> {
+        if params.image.trim().is_empty() {
+            return Err(Error::invalid_argument(
+                "create_segment_mask_session: `image` is required (url or file_token)",
+            ));
+        }
+        let body = serde_json::to_value(&params)?;
+        self.http
+            .request_json(
+                Method::POST,
+                "/mesh/segment-mask/sessions",
+                RequestOptions {
+                    json: Some(&body),
+                    timeout: Some(self.segment_mask_timeout()),
+                    ..Default::default()
+                },
+            )
+            .await
+    }
+
+    /// `GET /v3/mesh/segment-mask/sessions/{session_id}` — every mask version
+    /// and message so far.
+    pub async fn get_segment_mask_session(&self, session_id: &str) -> Result<SegmentMaskSession> {
+        let path = segment_mask_path("get_segment_mask_session", session_id, "")?;
+        self.http
+            .request_json(Method::GET, &path, RequestOptions::default())
+            .await
+    }
+
+    /// `POST /v3/mesh/segment-mask/sessions/{session_id}/messages` — send an
+    /// instruction of at most 4,000 characters and wait for the answer.
+    /// Drawing a mask usually takes 30 to 90 seconds, so the request may run
+    /// for 5 minutes even if the client timeout is shorter.
+    ///
+    /// A session handles one message at a time and rejects others meanwhile.
+    /// If the call fails with an indeterminate [`Error::Request`], look the
+    /// outcome up with [`TripoClient::get_segment_mask_session`] before
+    /// sending the message again.
+    pub async fn send_segment_mask_message(
+        &self,
+        session_id: &str,
+        content: &str,
+    ) -> Result<SegmentMaskReply> {
+        let path = segment_mask_message_path(session_id, content)?;
+        let body = serde_json::json!({ "content": content });
+        self.http
+            .request_json(
+                Method::POST,
+                &path,
+                RequestOptions {
+                    json: Some(&body),
+                    timeout: Some(self.segment_mask_timeout()),
+                    ..Default::default()
+                },
+            )
+            .await
+    }
+
+    /// Same as [`TripoClient::send_segment_mask_message`], but streams the
+    /// response and passes the assistant's interim text to `on_progress`
+    /// while the mask is being drawn.
+    pub async fn send_segment_mask_message_with_progress<F>(
+        &self,
+        session_id: &str,
+        content: &str,
+        mut on_progress: F,
+    ) -> Result<SegmentMaskReply>
+    where
+        F: FnMut(&str),
+    {
+        let path = segment_mask_message_path(session_id, content)?;
+        let body = serde_json::json!({ "content": content, "stream": true });
+        let opts = RequestOptions {
+            json: Some(&body),
+            timeout: Some(self.segment_mask_timeout()),
+            ..Default::default()
+        };
+        self.http
+            .request_events(&path, opts, |event, data| match event {
+                "progress" => {
+                    if let Ok(progress) = serde_json::from_str::<SegmentMaskReply>(data) {
+                        on_progress(&progress.assistant_reply);
+                    }
+                    None
+                }
+                "error" => Some(Err(stream_error(data))),
+                _ => Some(serde_json::from_str(data).map_err(Error::from)),
+            })
+            .await
+    }
+
+    /// `POST /v3/mesh/segment-mask/sessions/{session_id}/finish` — end the
+    /// session and settle its cost: 15 credits per mask plus 4 per turn, at
+    /// most 200. Calling it again returns the same result.
+    ///
+    /// `mask_version` chooses the mask to keep. `None` ends the session
+    /// without one, which cannot be undone.
+    pub async fn finish_segment_mask_session(
+        &self,
+        session_id: &str,
+        mask_version: Option<u32>,
+    ) -> Result<SegmentMaskResult> {
+        let path = segment_mask_path("finish_segment_mask_session", session_id, "/finish")?;
+        if mask_version == Some(0) {
+            return Err(Error::invalid_argument(
+                "finish_segment_mask_session: `mask_version` must be positive",
+            ));
+        }
+        let body = match mask_version {
+            Some(version) => serde_json::json!({ "mask_version": version }),
+            None => serde_json::json!({}),
+        };
+        self.http
+            .request_json(
+                Method::POST,
+                &path,
+                RequestOptions {
+                    json: Some(&body),
+                    idempotent: true,
+                    ..Default::default()
+                },
+            )
+            .await
+    }
+
     // ─────────────────────────────── Animation ──────────────────────────────
 
     /// `POST /v3/animations/rig-check`
@@ -704,7 +949,7 @@ impl TripoClient {
     pub async fn download_model(&self, task: &Task) -> Result<Option<DownloadedModel>> {
         let url = match task.primary_model_url() {
             Some(u) => u.to_string(),
-            None if task.extra.get("files_expired") == Some(&serde_json::Value::Bool(true)) => {
+            None if task.files_expired == Some(true) => {
                 return Err(Error::invalid_argument(format!(
                     "download_model: the output files of task {} have expired and were deleted by the server",
                     task.task_id
@@ -722,6 +967,10 @@ impl TripoClient {
 
     // ────────────────────────────── Internals ───────────────────────────────
 
+    fn segment_mask_timeout(&self) -> Duration {
+        self.http.timeout().max(SEGMENT_MASK_TIMEOUT)
+    }
+
     async fn create_task<T: Serialize>(&self, path: &str, params: &T) -> Result<String> {
         let value = serde_json::to_value(params)?;
         let created: TaskCreated = self
@@ -731,11 +980,46 @@ impl TripoClient {
                 path,
                 RequestOptions {
                     json: Some(&value),
-                    retries: None,
+                    ..Default::default()
                 },
             )
             .await?;
         Ok(created.task_id)
+    }
+}
+
+fn segment_mask_path(method: &str, session_id: &str, suffix: &str) -> Result<String> {
+    if session_id.is_empty() {
+        return Err(Error::invalid_argument(format!(
+            "{method}: `session_id` is required"
+        )));
+    }
+    Ok(format!(
+        "/mesh/segment-mask/sessions/{}{suffix}",
+        urlencoding_encode(session_id)
+    ))
+}
+
+fn segment_mask_message_path(session_id: &str, content: &str) -> Result<String> {
+    if content.trim().is_empty() {
+        return Err(Error::invalid_argument(
+            "send_segment_mask_message: `content` is required",
+        ));
+    }
+    segment_mask_path("send_segment_mask_message", session_id, "/messages")
+}
+
+/// Decodes the `error` event of a segment mask stream.
+fn stream_error(data: &str) -> Error {
+    match serde_json::from_str::<crate::models::Envelope<serde_json::Value>>(data) {
+        Ok(e) => Error::Api {
+            code: e.code,
+            message: e.message,
+            suggestion: e.suggestion,
+            status: Some(200),
+            request_id: e.request_id,
+        },
+        Err(e) => Error::from(e),
     }
 }
 

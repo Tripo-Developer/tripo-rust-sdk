@@ -696,7 +696,7 @@ async fn download_model_reports_expired_files() {
     .unwrap();
     assert!(client.download_model(&task).await.unwrap().is_none());
 
-    task.extra.insert("files_expired".into(), json!(true));
+    task.files_expired = Some(true);
     let err = client.download_model(&task).await.unwrap_err();
     assert!(err.to_string().contains("expired"), "{err}");
 }

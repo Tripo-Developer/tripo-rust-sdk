@@ -65,6 +65,10 @@ pub(crate) struct HttpClient {
 pub(crate) struct RequestOptions<'a> {
     pub json: Option<&'a serde_json::Value>,
     pub retries: Option<u32>,
+    /// Replaces the client timeout.
+    pub timeout: Option<Duration>,
+    /// Marks a non-GET request that is safe to replay.
+    pub idempotent: bool,
 }
 
 impl HttpClient {
@@ -80,6 +84,10 @@ impl HttpClient {
                 indeterminate: false,
             })?;
         Ok(Self { inner, config })
+    }
+
+    pub fn timeout(&self) -> Duration {
+        self.config.timeout
     }
 
     fn url(&self, path: &str) -> String {
@@ -102,7 +110,7 @@ impl HttpClient {
         path: &str,
         opts: RequestOptions<'_>,
     ) -> Result<T> {
-        let idempotent = is_idempotent_method(&method);
+        let idempotent = opts.idempotent || is_idempotent_method(&method);
         let response = self.execute(method, path, opts).await?;
         let status = response.status().as_u16();
         // The server already answered, so it has done the work; only the
@@ -119,6 +127,68 @@ impl HttpClient {
             indeterminate: !idempotent,
         })?;
         parse_envelope(&bytes, Some(status))
+    }
+
+    /// POST a request answered with server-sent events. Every event is handed
+    /// to `on_event` as (name, data) until it returns the result. A plain JSON
+    /// answer, such as an error, is parsed like any other response.
+    pub async fn request_events<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        opts: RequestOptions<'_>,
+        mut on_event: impl FnMut(&str, &str) -> Option<Result<T>>,
+    ) -> Result<T> {
+        let mut response = self.execute(Method::POST, path, opts).await?;
+        let status = response.status().as_u16();
+        let is_stream = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/event-stream"));
+        let interrupted = |reason: String, source| Error::Request {
+            message: format!("{reason}; {INDETERMINATE_HINT}"),
+            status: Some(status),
+            body: None,
+            source,
+            indeterminate: true,
+        };
+
+        let mut buffer: Vec<u8> = Vec::new();
+        let (mut event, mut data) = (String::new(), String::new());
+        loop {
+            let chunk = response
+                .chunk()
+                .await
+                .map_err(|e| interrupted(format!("failed to read response body: {e}"), Some(e)))?;
+            let Some(chunk) = chunk else { break };
+            buffer.extend_from_slice(&chunk);
+            if !is_stream {
+                continue;
+            }
+            while let Some(end) = buffer.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = buffer.drain(..=end).collect();
+                let line = String::from_utf8_lossy(&line);
+                let line = line.trim_end_matches(['\r', '\n']);
+                if let Some(name) = line.strip_prefix("event:") {
+                    event = name.trim().to_string();
+                } else if let Some(part) = line.strip_prefix("data:") {
+                    data.push_str(part.trim());
+                } else if line.is_empty() && !data.is_empty() {
+                    if let Some(result) = on_event(&event, &data) {
+                        return result;
+                    }
+                    event.clear();
+                    data.clear();
+                }
+            }
+        }
+        if is_stream {
+            return Err(interrupted(
+                "the event stream ended without a result".into(),
+                None,
+            ));
+        }
+        parse_envelope(&buffer, Some(status))
     }
 
     /// Perform a `multipart/form-data` request (used by file upload).
@@ -248,7 +318,7 @@ impl HttpClient {
     ) -> Result<reqwest::Response> {
         let url = self.url(path);
         let total_attempts = opts.retries.unwrap_or(self.config.retries) + 1;
-        let idempotent = is_idempotent_method(&method);
+        let idempotent = opts.idempotent || is_idempotent_method(&method);
 
         let mut attempt = 0u32;
         loop {
@@ -257,7 +327,7 @@ impl HttpClient {
                 .inner
                 .request(method.clone(), &url)
                 .header("Authorization", format!("Bearer {}", self.config.api_key))
-                .timeout(self.config.timeout);
+                .timeout(opts.timeout.unwrap_or(self.config.timeout));
             if let Some(json) = opts.json {
                 builder = builder.json(json);
             }

@@ -192,6 +192,9 @@ pub mod rig_model {
 /// The server defaults to [`texture_version::V3_5`].
 pub mod texture_version {
     pub const V3_5: &str = "v3.5-20260815";
+    /// Must be requested explicitly; only supports
+    /// [`texture_quality::STANDARD`](crate::constants::texture_quality::STANDARD).
+    pub const S1_0: &str = "S-v1.0-20261209";
     /// Still accepted, but the server runs it as [`V3_5`].
     pub const V3_0: &str = "v3.0-20250812";
     #[deprecated(
@@ -202,12 +205,15 @@ pub mod texture_version {
 }
 
 /// `model` values accepted by `POST /v3/mesh/decimate`. The server defaults
-/// to [`decimate_model::V2_0`]. `smart_uv` requires [`decimate_model::V3_0`],
-/// and [`decimate_model::V1_0`] accepts neither `bake` nor `part_names`.
+/// to [`decimate_model::V2_0`]. `smart_uv` requires [`decimate_model::V3_0`]
+/// or [`decimate_model::V4_0`], and [`decimate_model::V1_0`] accepts neither
+/// `bake` nor `part_names`.
 pub mod decimate_model {
     pub const V1_0: &str = "v1.0";
     pub const V2_0: &str = "v2.0";
     pub const V3_0: &str = "v3.0";
+    /// Raises the quad `face_limit` ceiling to 25,000.
+    pub const V4_0: &str = "v4.0";
 }
 
 /// `model` values accepted by `POST /v3/mesh/segment`. The server defaults
@@ -227,6 +233,56 @@ pub mod segmentation_granularity {
     pub const SIMPLE: &str = "simple";
     pub const BALANCED: &str = "balanced";
     pub const DETAILED: &str = "detailed";
+}
+
+/// `segmentation_mode` of `POST /v3/mesh/segment`. The server defaults to
+/// [`segmentation_mode::PART`] and ignores unknown values.
+pub mod segmentation_mode {
+    pub const PART: &str = "part";
+    /// Splits by color region. Requires `prompt` and cannot be combined with
+    /// `ref_image`.
+    pub const COLOR: &str = "color";
+}
+
+/// `scale_mode` of `POST /v3/models/convert`, which decides what
+/// `scale_value` means. OBJ output only supports [`scale_mode::FACTOR`].
+pub mod scale_mode {
+    /// Multiplies the model size by `scale_value`.
+    pub const FACTOR: &str = "factor";
+    /// Makes the model `scale_value` meters tall.
+    pub const HEIGHT: &str = "height";
+    /// Makes the longest side `scale_value` meters long.
+    pub const LONGEST_SIDE: &str = "longest_side";
+}
+
+/// `texture_packaging` of `POST /v3/models/convert`, accepted for FBX output
+/// only.
+pub mod texture_packaging {
+    /// Stores the textures inside the .fbx (default).
+    pub const EMBEDDED: &str = "embedded";
+    /// Returns a .zip with the .fbx and its texture folder, which must stay
+    /// side by side.
+    pub const ZIP: &str = "zip";
+}
+
+/// `kind` of `POST /v3/generation/image-to-depth`. The server defaults to
+/// [`depth_kind::GRAY`].
+pub mod depth_kind {
+    pub const GRAY: &str = "gray";
+    pub const COLOR: &str = "color";
+}
+
+/// `reply_type` of a [`SegmentMaskReply`](crate::models::SegmentMaskReply).
+pub mod segment_mask_reply {
+    /// A text answer without a mask.
+    pub const REPLY: &str = "reply";
+    /// A new mask version.
+    pub const MASK: &str = "mask";
+    /// Drawing the mask failed; send the message again to retry.
+    pub const MASK_FAILED: &str = "mask_failed";
+    /// The session used up its masks or turns. The server has finished it and
+    /// chosen the latest mask.
+    pub const LIMIT_REACHED: &str = "limit_reached";
 }
 
 /// `seg_type` of `POST /v3/mesh/smartsegment`.
@@ -286,6 +342,10 @@ impl fmt::Display for AnimOutFormat {
 /// These are intentionally plain strings (not a closed enum) since Tripo3D
 /// regularly ships new model versions.
 pub mod model_version {
+    /// The flagship H series model. It accepts `upscale` and up to 2,000,000
+    /// triangles (5,000,000 with detailed geometry), but rejects `quad` and
+    /// `smart_low_poly`.
+    pub const H3_5: &str = "v3.5-20261108";
     pub const H3_1: &str = "v3.1-20260211";
     pub const H3_0: &str = "v3.0-20250812";
     #[deprecated(

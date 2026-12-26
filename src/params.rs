@@ -48,10 +48,16 @@ pub struct TextToModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_size: Option<bool>,
     /// Outputs a quad mesh instead of triangles, which forces the output
-    /// format to FBX rather than GLB. Within the P series only
-    /// [`model_version::P2`](crate::constants::model_version::P2) accepts it.
+    /// format to FBX rather than GLB.
+    /// [`model_version::H3_5`](crate::constants::model_version::H3_5) and
+    /// [`model_version::P1`](crate::constants::model_version::P1) reject it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quad: Option<bool>,
+    /// Enhances a low-resolution input before generation at no extra cost.
+    /// Only [`model_version::H3_5`](crate::constants::model_version::H3_5)
+    /// accepts `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upscale: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub smart_low_poly: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,11 +77,20 @@ pub struct TextToModelParams {
     pub texture_version: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
     /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
-    /// is requested explicitly, and to `false` otherwise.
+    /// or [`texture_version::S1_0`](crate::constants::texture_version::S1_0) is
+    /// requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -120,10 +135,16 @@ pub struct ImageToModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub orientation: Option<String>,
     /// Outputs a quad mesh instead of triangles, which forces the output
-    /// format to FBX rather than GLB. Within the P series only
-    /// [`model_version::P2`](crate::constants::model_version::P2) accepts it.
+    /// format to FBX rather than GLB.
+    /// [`model_version::H3_5`](crate::constants::model_version::H3_5) and
+    /// [`model_version::P1`](crate::constants::model_version::P1) reject it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quad: Option<bool>,
+    /// Enhances a low-resolution input before generation at no extra cost.
+    /// Only [`model_version::H3_5`](crate::constants::model_version::H3_5)
+    /// accepts `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upscale: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub smart_low_poly: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,11 +164,20 @@ pub struct ImageToModelParams {
     pub texture_version: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
     /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
-    /// is requested explicitly, and to `false` otherwise.
+    /// or [`texture_version::S1_0`](crate::constants::texture_version::S1_0) is
+    /// requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -209,10 +239,16 @@ pub struct MultiviewToModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub orientation: Option<String>,
     /// Outputs a quad mesh instead of triangles, which forces the output
-    /// format to FBX rather than GLB. Within the P series only
-    /// [`model_version::P2`](crate::constants::model_version::P2) accepts it.
+    /// format to FBX rather than GLB.
+    /// [`model_version::H3_5`](crate::constants::model_version::H3_5) and
+    /// [`model_version::P1`](crate::constants::model_version::P1) reject it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quad: Option<bool>,
+    /// Enhances a low-resolution input before generation at no extra cost.
+    /// Only [`model_version::H3_5`](crate::constants::model_version::H3_5)
+    /// accepts `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upscale: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub smart_low_poly: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -230,9 +266,18 @@ pub struct MultiviewToModelParams {
     pub texture_version: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
     /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
-    /// is requested explicitly, and to `false` otherwise.
+    /// or [`texture_version::S1_0`](crate::constants::texture_version::S1_0) is
+    /// requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -324,6 +369,14 @@ pub struct TextToImageParams {
     /// [`image_template`](crate::constants::image_template) constants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -386,6 +439,14 @@ pub struct ImageToImageParams {
     /// [`image_template`](crate::constants::image_template) constants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -420,6 +481,14 @@ pub struct ImageToMultiviewParams {
     /// The source image: a public URL, a `file_token`, or the `task_id` of
     /// an earlier image generation task.
     pub input: FileInput,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -441,11 +510,52 @@ pub struct ImageToSplatParams {
     pub input: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_seed: Option<i64>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
 
 impl ImageToSplatParams {
+    pub fn new(input: impl Into<String>) -> Self {
+        Self {
+            input: input.into(),
+            ..Default::default()
+        }
+    }
+}
+
+/// `POST /v3/generation/image-to-depth`
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ImageToDepthParams {
+    /// A `file_token` or URL of an image, or the `task_id` of an earlier
+    /// image generation task.
+    pub input: String,
+    /// See the [`depth_kind`](crate::constants::depth_kind) constants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Processing resolution, 126 to 2016. The server defaults to 504.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub process_res: Option<u32>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+impl ImageToDepthParams {
     pub fn new(input: impl Into<String>) -> Self {
         Self {
             input: input.into(),
@@ -463,6 +573,14 @@ pub struct EditMultiviewParams {
     pub input: FileInput,
     /// 1 to 4 per-view edit instructions.
     pub prompts: Vec<MultiviewPrompt>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -508,7 +626,8 @@ pub struct TextureModelParams {
     pub texture_alignment: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
     /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
-    /// is requested explicitly, and to `false` otherwise.
+    /// or [`texture_version::S1_0`](crate::constants::texture_version::S1_0) is
+    /// requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -533,6 +652,14 @@ pub struct TextureModelParams {
     )]
     #[serde(skip)]
     pub style_image: Option<FileDescriptor>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -599,7 +726,16 @@ pub struct ConvertModelParams {
     /// Writes vertex colors; only OBJ and GLTF honour it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub export_vertex_colors: Option<bool>,
-    /// Uniform output scale. The server defaults to 1.
+    /// See the [`scale_mode`](crate::constants::scale_mode) constants. Must be
+    /// set together with `scale_value`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale_mode: Option<String>,
+    /// A multiplier for [`scale_mode::FACTOR`](crate::constants::scale_mode::FACTOR),
+    /// otherwise the target size in meters: `0.1` for 100 mm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale_value: Option<f64>,
+    /// Older form of [`scale_mode::FACTOR`](crate::constants::scale_mode::FACTOR);
+    /// cannot be combined with `scale_mode`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scale_factor: Option<f64>,
     /// Strips root motion from animated models.
@@ -613,6 +749,18 @@ pub struct ConvertModelParams {
     /// [`fbx_preset`](crate::constants::fbx_preset) constants.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fbx_preset: Option<String>,
+    /// See the [`texture_packaging`](crate::constants::texture_packaging)
+    /// constants. Only FBX output accepts it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture_packaging: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -629,13 +777,21 @@ impl ConvertModelParams {
 
 /// `POST /v3/mesh/segment`
 ///
-/// When `ref_image` is set, `segmentation_granularity` and
+/// When `ref_image` is set, `prompt`, `segmentation_granularity` and
 /// `split_by_connectivity` are ignored.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SegmentMeshParams {
     pub input: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// See the [`segmentation_mode`](crate::constants::segmentation_mode)
+    /// constants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub segmentation_mode: Option<String>,
+    /// Guides the split, in at most 1024 characters. Required for
+    /// [`segmentation_mode::COLOR`](crate::constants::segmentation_mode::COLOR).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
     /// See the [`segmentation_granularity`](crate::constants::segmentation_granularity)
     /// constants.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -643,10 +799,19 @@ pub struct SegmentMeshParams {
     /// Splits along connected components. The server defaults to `true`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub split_by_connectivity: Option<bool>,
-    /// A `file_token` or URL of a reference image, such as a segmentation
-    /// mask, that guides the semantic split.
+    /// A reference image, such as a segmentation mask, that guides the
+    /// semantic split: a `file_token`, a URL, or the ID of a segment mask
+    /// session that finished with a chosen mask.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ref_image: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -691,6 +856,14 @@ pub struct SmartSegmentParams {
     /// [`IDENTITY_TRANSFORM`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transform: Option<[f64; 16]>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -722,6 +895,14 @@ pub struct ImportModelParams {
     /// A `file_token` or URL of a GLB, GLTF, FBX, OBJ or STL file of at most
     /// 150 MB. Use `upload_large_file` for files over 60 MB.
     pub input: String,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -747,6 +928,14 @@ pub struct CompleteMeshParams {
     /// constants; the server defaults to `ai_completion`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion_mode: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -776,10 +965,19 @@ pub struct DecimateMeshParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub part_names: Option<Vec<String>>,
     /// Generates a cleaner UV layout. Only
-    /// [`decimate_model::V3_0`](crate::constants::decimate_model::V3_0)
-    /// accepts it; other models reject the request with code 1004.
+    /// [`decimate_model::V3_0`](crate::constants::decimate_model::V3_0) and
+    /// [`decimate_model::V4_0`](crate::constants::decimate_model::V4_0)
+    /// accept it; other models reject the request with code 1004.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub smart_uv: Option<bool>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -810,6 +1008,14 @@ pub struct MeshUvParams {
     pub export_orientation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compress: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -823,10 +1029,78 @@ impl MeshUvParams {
     }
 }
 
+/// `POST /v3/mesh/print-autofix`
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PrintAutofixParams {
+    /// A `task_id`, `file_token` or URL. Files need a lower-case glb, fbx,
+    /// stl, ply, obj, usd or usdz extension.
+    pub input: String,
+    /// Intended length of the longest side in millimeters. It only decides
+    /// which walls count as thinner than 1 mm; the model is not resized.
+    pub max_size_3d_printer: f64,
+    /// Repairs the mesh instead of only checking it. The check is free; a
+    /// repair is billed only if it produces a new model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autofix_3d_printer: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+impl PrintAutofixParams {
+    pub fn new(input: impl Into<String>, max_size_3d_printer: f64) -> Self {
+        Self {
+            input: input.into(),
+            max_size_3d_printer,
+            ..Default::default()
+        }
+    }
+}
+
+/// `POST /v3/mesh/segment-mask/sessions`
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SegmentMaskSessionParams {
+    /// A `file_token` or URL. Use a square image: masks are square, and do
+    /// not line up with the pixels of any other shape.
+    pub image: String,
+    /// Opens the conversation with a suggested split, billed as one turn. The
+    /// server defaults to `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_analyze: Option<bool>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+impl SegmentMaskSessionParams {
+    pub fn new(image: impl Into<String>) -> Self {
+        Self {
+            image: image.into(),
+            ..Default::default()
+        }
+    }
+}
+
 /// `POST /v3/animations/rig-check`
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct RigCheckParams {
     pub input: String,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -856,6 +1130,14 @@ pub struct RigModelParams {
     pub spec: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_format: Option<String>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -887,6 +1169,14 @@ pub struct RetargetAnimationParams {
     pub export_with_geometry: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub animate_in_place: Option<bool>,
+    /// Labels the task with your own data; see
+    /// [`Task::metadata`](crate::models::Task::metadata) for the format.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub metadata: HashMap<String, String>,
+    /// Your own ID for the task; see
+    /// [`Task::external_task_id`](crate::models::Task::external_task_id).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_task_id: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }

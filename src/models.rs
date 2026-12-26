@@ -40,6 +40,20 @@ pub struct Task {
     /// integer parsing would truncate.
     #[serde(default)]
     pub credits_consumed: Option<f64>,
+    /// The same charge as a decimal string in `currency`, e.g. `"2.80"` and
+    /// `"CNY"`.
+    #[serde(default)]
+    pub cost_amount: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// The labels the task was created with: up to 16 pairs. Keys are at most
+    /// 40 lower-case letters, digits or underscores and start with a letter;
+    /// values are 1 to 128 characters without `@`.
+    #[serde(default)]
+    pub metadata: Option<HashMap<String, String>>,
+    /// Your own ID for the task: 1 to 64 letters, digits or any of `_.:-`.
+    #[serde(default)]
+    pub external_task_id: Option<String>,
     /// ISO 8601 creation time.
     #[serde(default)]
     pub created_at: Option<String>,
@@ -54,6 +68,13 @@ pub struct Task {
     pub error_code: Option<i64>,
     #[serde(default)]
     pub error_message: Option<String>,
+    /// `true` once the server has deleted the output files, about 7 days
+    /// after creation. `status` stays `success` but `output` is absent.
+    #[serde(default)]
+    pub files_expired: Option<bool>,
+    /// ISO 8601 time the output files are deleted.
+    #[serde(default)]
+    pub files_expire_at: Option<String>,
     /// Any additional fields the API returns that aren't modeled above.
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
@@ -88,9 +109,26 @@ pub struct TaskOutput {
     /// Segmented model produced by `smart_segment`.
     #[serde(default)]
     pub seg_model_url: Option<String>,
-    /// Segmentation mask produced by `smart_segment`.
+    /// Segmentation mask produced by `smart_segment` or chosen in a segment
+    /// mask session.
     #[serde(default)]
     pub mask_url: Option<String>,
+    /// Version of the mask chosen in a segment mask session.
+    #[serde(default)]
+    pub mask_version: Option<u32>,
+    /// Depth map produced by `image_to_depth`.
+    #[serde(default)]
+    pub depth_image_url: Option<String>,
+    /// Verdict of `print_autofix`.
+    #[serde(default)]
+    pub printable: Option<Printable>,
+    /// How an external model was normalized on import: `normalized = original
+    /// × normalize_scale + normalize_translation`.
+    #[serde(default)]
+    pub normalize_scale: Option<f64>,
+    /// See `normalize_scale`.
+    #[serde(default)]
+    pub normalize_translation: Option<[f64; 3]>,
     /// Comma-separated part list detected by `smart_segment`.
     #[serde(default)]
     pub prompt: Option<String>,
@@ -106,6 +144,18 @@ pub struct TaskOutput {
     pub rig_type: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
+}
+
+/// How suitable a model is for 3D printing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Printable {
+    /// `true` when every part is closed.
+    pub watertight: bool,
+    /// Number of non-manifold vertices and edges.
+    pub non_manifold: u64,
+    /// Share of the surface thinner than 1 mm, from 0 to 1, or -1 when the
+    /// model is not watertight and it cannot be measured.
+    pub thinwall_ratio: f64,
 }
 
 impl TaskOutput {
@@ -162,6 +212,15 @@ pub struct Balance {
     pub balance: f64,
     #[serde(default)]
     pub frozen: Option<f64>,
+    /// `balance` as a decimal string in `currency`, e.g. `"700.00"` and
+    /// `"CNY"`.
+    #[serde(default)]
+    pub balance_amount: Option<String>,
+    /// `frozen` as a decimal string in `currency`.
+    #[serde(default)]
+    pub frozen_amount: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
@@ -177,8 +236,158 @@ pub struct UsageRecord {
     pub status: TaskStatus,
     #[serde(default)]
     pub credits_consumed: f64,
+    /// The same charge as a decimal string in `currency`, e.g. `"2.80"` and
+    /// `"CNY"`.
+    #[serde(default)]
+    pub cost_amount: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
     /// ISO 8601 creation time.
     pub created_at: String,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// `GET /v3/account/usage/history` response payload.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UsageHistoryPage {
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub items: Vec<UsageHistoryRecord>,
+    /// Whether `next_cursor` leads to another page.
+    pub has_more: bool,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// One successful task of a [`UsageHistoryPage`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct UsageHistoryRecord {
+    pub task_id: String,
+    #[serde(rename = "type")]
+    pub task_type: String,
+    /// Absent for task types without a model version.
+    #[serde(default)]
+    pub model_version: Option<String>,
+    pub status: TaskStatus,
+    /// ISO 8601 creation time.
+    pub created_at: String,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    #[serde(default)]
+    pub credits_consumed: f64,
+    /// The same charge as a decimal string in `currency`, e.g. `"2.80"` and
+    /// `"CNY"`.
+    #[serde(default)]
+    pub cost_amount: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// The labels the task was created with.
+    #[serde(default)]
+    pub metadata: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub external_task_id: Option<String>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// A conversation that produces segmentation masks.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SegmentMaskSession {
+    /// Also a `task_id`. Once the session has finished with a chosen mask, it
+    /// can be used as the `ref_image` of `segment_mesh`.
+    pub session_id: String,
+    /// `"ready"` (no mask yet), `"awaiting_confirm"` (at least one mask) or
+    /// `"closed"`.
+    pub status: String,
+    pub turn_count: u32,
+    pub max_turns: u32,
+    pub max_masks: u32,
+    /// The chosen mask, or `None` if there is none (yet).
+    #[serde(default)]
+    pub final_mask_version: Option<u32>,
+    /// ISO 8601. A session still open at this time fails and is billed for
+    /// what it used.
+    pub expires_at: String,
+    pub created_at: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub masks: Vec<SegmentMask>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub messages: Vec<SegmentMaskMessage>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// One mask version of a [`SegmentMaskSession`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct SegmentMask {
+    pub version: u32,
+    /// A PNG that fills each part with its own color.
+    pub mask_url: String,
+    /// The part labels used for this version.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// One entry of a session's conversation.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SegmentMaskMessage {
+    /// `"user"` or `"assistant"`.
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// The answer to `send_segment_mask_message`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SegmentMaskReply {
+    /// One of the [`segment_mask_reply`](crate::constants::segment_mask_reply)
+    /// constants.
+    #[serde(rename = "type")]
+    pub reply_type: String,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub assistant_reply: String,
+    /// Set together with `mask_url` when the reply carries a mask.
+    #[serde(default)]
+    pub mask_version: Option<u32>,
+    #[serde(default)]
+    pub mask_url: Option<String>,
+    /// `"max_masks"` or `"max_turns"`. Like the fields below, set for
+    /// [`segment_mask_reply::LIMIT_REACHED`](crate::constants::segment_mask_reply::LIMIT_REACHED)
+    /// only.
+    #[serde(default)]
+    pub limit_reason: Option<String>,
+    /// See [`SegmentMaskResult`] for this and the fields below.
+    #[serde(default)]
+    pub task_status: Option<TaskStatus>,
+    #[serde(default)]
+    pub masks: Option<u32>,
+    #[serde(default)]
+    pub llm_turns: Option<u32>,
+    #[serde(default)]
+    pub charged_credits: Option<f64>,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+/// The settlement of a finished segment mask session.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SegmentMaskResult {
+    pub session_id: String,
+    /// [`TaskStatus::Success`] when a mask was chosen and
+    /// [`TaskStatus::Cancelled`] otherwise.
+    pub task_status: TaskStatus,
+    #[serde(default)]
+    pub mask_version: Option<u32>,
+    #[serde(default)]
+    pub mask_url: Option<String>,
+    /// Billed number of masks.
+    pub masks: u32,
+    /// Billed number of turns.
+    pub llm_turns: u32,
+    pub charged_credits: f64,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
