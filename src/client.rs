@@ -458,7 +458,7 @@ impl TripoClient {
     pub async fn image_to_splat(&self, params: ImageToSplatParams) -> Result<String> {
         if params.input.trim().is_empty() {
             return Err(Error::invalid_argument(
-                "image_to_splat: `input` (file_token or URL) is required",
+                "image_to_splat: `input` is required (url, file_token, or task_id)",
             ));
         }
         self.create_task("/generation/image-to-splat", &params)
@@ -514,7 +514,7 @@ impl TripoClient {
     pub async fn edit_multiview(&self, params: EditMultiviewParams) -> Result<String> {
         if params.input.is_empty() {
             return Err(Error::invalid_argument(
-                "edit_multiview: `input` is required (the task_id of a multiview task)",
+                "edit_multiview: `input` is required (the task_id of an image-to-multiview task)",
             ));
         }
         if params.prompts.is_empty() || params.prompts.len() > 4 {
@@ -697,10 +697,19 @@ impl TripoClient {
     // ────────────────────────── Downloads ───────────────────────────────────
 
     /// Download the primary model URL of a completed task.
-    /// Returns `None` when the task has no model output.
+    /// Returns `None` when the task has no model output, and
+    /// [`Error::InvalidArgument`] when its files have expired: the server
+    /// deletes them about 7 days after creation, while the task itself still
+    /// reports `success`.
     pub async fn download_model(&self, task: &Task) -> Result<Option<DownloadedModel>> {
         let url = match task.primary_model_url() {
             Some(u) => u.to_string(),
+            None if task.extra.get("files_expired") == Some(&serde_json::Value::Bool(true)) => {
+                return Err(Error::invalid_argument(format!(
+                    "download_model: the output files of task {} have expired and were deleted by the server",
+                    task.task_id
+                )))
+            }
             None => return Ok(None),
         };
         let (data, content_type) = self.http.get_raw(&url).await?;

@@ -688,6 +688,20 @@ async fn download_model_fetches_the_primary_model_url() {
 }
 
 #[tokio::test]
+async fn download_model_reports_expired_files() {
+    let client = test_client(&MockServer::start().await).await;
+    let mut task: tripo3d_sdk::Task = serde_json::from_value(json!({
+        "task_id": "t1", "type": "text_to_model", "status": "success"
+    }))
+    .unwrap();
+    assert!(client.download_model(&task).await.unwrap().is_none());
+
+    task.extra.insert("files_expired".into(), json!(true));
+    let err = client.download_model(&task).await.unwrap_err();
+    assert!(err.to_string().contains("expired"), "{err}");
+}
+
+#[tokio::test]
 async fn http_500_triggers_retries_then_request_error() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

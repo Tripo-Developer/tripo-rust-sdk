@@ -71,7 +71,7 @@ async fn main() -> tripo3d_sdk::Result<()> {
 }
 ```
 
-> ⚠️ 模型 URL 会在任务成功约 **5 分钟后过期**，请及时下载。可用 `client.download_model(&task)`。
+> ⚠️ 下载链接有效期很短，过期后重新查询任务即可刷新；文件本身会在创建约 **7 天后被删除**（以 `files_expire_at` 为准），请及时下载备份。可用 `client.download_model(&task)`。
 
 ---
 
@@ -371,11 +371,10 @@ OutputFormat::Fbx;                 // 序列化为 "FBX"
 
 | 常量 | 取值 | 说明 |
 | --- | --- | --- |
-| `model_version::H3_1` | `v3.1-20260211` | 最新，质量最佳。`text_to_model`、`image_to_model`、`multiview_to_model` 在 `model` 为 `None` 时自动发送它 |
+| `model_version::H3_1` | `v3.1-20260211` | 高精度版本，也支持四边面与智能低模。`text_to_model`、`image_to_model`、`multiview_to_model` 在 `model` 为 `None` 时自动发送它 |
 | `model_version::H3_0` | `v3.0-20250812` | 稳定版，支持高级特性 |
-| `model_version::H2_5` | `v2.5-20250123` | 旧版本，不支持 `geometry_quality` |
 | `model_version::P1` | `P1-20260311` | 低面数，干净拓扑 |
-| `model_version::P2` | `P2-20260801` | 新一代 P 系列，支持四边面输出。preview 版 |
+| `model_version::P2` | `P2-20260801` | 新一代 P 系列，原生四边面输出 |
 
 P 系列中只有 `model_version::P2` 支持 `quad`，传给 `P1` 会返回 `400`。P1 同样不支持 `smart_low_poly`、`generate_parts` 和 `geometry_quality`。
 
@@ -385,10 +384,10 @@ P 系列中只有 `model_version::P2` 支持 `quad`，传给 `P1` 会返回 `400
 
 | 模块 | 用于 | 说明 |
 | --- | --- | --- |
-| `texture_version::{V3_5, V3_0, V2_5}` | 生成接口的 `texture_version`、`texture_model` 的 `model` | `texture_quality::FAST` 和 `delight` 只能配合 `V3_5` |
+| `texture_version::{V3_5, V3_0}` | 生成接口的 `texture_version`、`texture_model` 的 `model` | 服务端默认 V3.5；传 V3.0 也按 V3.5 执行 |
 | `rig_model::{V1_0, V2_5, V3_0}` | `rig_model` | 未设置 `model` 时 `rig_model` 会发送 `V3_0`。只有 V3.0 支持 `RigType::Others` 以及 `ActorCore` / `Unity` / `Unreal` / `Vrm` 骨骼规范 |
 | `decimate_model::{V1_0, V2_0, V3_0}` | `decimate_mesh` | 服务端默认 V2.0；`smart_uv` 只能配合 V3.0 |
-| `segment_model::{V1, V2}` | `segment_mesh` | `segmentation_granularity`、`split_by_connectivity`、`ref_image` 只在 V2（Beta）生效 |
+| `segment_model::V2` | `segment_mesh` | 服务端默认版本 |
 | `completion_mode::{AI_COMPLETION, QUICK_CAP}` | `complete_mesh` | AI 补全（默认）或快速封口 |
 | `fbx_preset::{BLENDER, MAX_3DS, MIXAMO, BAKE_SCALE}` | `convert_model` | FBX 兼容性预设 |
 
@@ -426,7 +425,7 @@ client
 
 部分参数是分模型的：`quality` 仅 `chat_image_2` 和两个 2.5 模型支持（其它模型传入会直接报错），`background` 仅两个 2.5 模型支持，`aspect_ratio` 仅 banana 系列支持 —— seedream 和 chat_image 请改用 `size` 控制出图尺寸。
 
-`chat_image_1` 与 `chat_image_1.5` 已被有意移除：它们将分别于 2026-10-23 和 2026-12-01 下线。迁移期间如果仍需使用，可直接传字符串字面量。
+`chat_image_1` 与 `chat_image_1.5` 未收录：它们已分别于 2026-10-23 和 2026-12-01 下线。
 
 ---
 

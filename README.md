@@ -75,7 +75,7 @@ async fn main() -> tripo3d_sdk::Result<()> {
 }
 ```
 
-> ⚠️ Model URLs expire ~5 minutes after task completion — download them right away. See `client.download_model(&task)`.
+> ⚠️ Download links are short-lived; query the task again for a fresh one. The files themselves are deleted about 7 days after creation (see `files_expire_at`), so keep your own copy. See `client.download_model(&task)`.
 
 ---
 
@@ -382,11 +382,10 @@ OutputFormat::Fbx;                 // serializes as "FBX"
 
 | Constant | Value | Notes |
 | --- | --- | --- |
-| `model_version::H3_1` | `v3.1-20260211` | Latest, best quality. `text_to_model`, `image_to_model` and `multiview_to_model` send it when `model` is `None` |
+| `model_version::H3_1` | `v3.1-20260211` | High precision; also outputs quads and smart low-poly. `text_to_model`, `image_to_model` and `multiview_to_model` send it when `model` is `None` |
 | `model_version::H3_0` | `v3.0-20250812` | Stable, advanced features |
-| `model_version::H2_5` | `v2.5-20250123` | Legacy; does not accept `geometry_quality` |
 | `model_version::P1` | `P1-20260311` | Low-poly, clean topology |
-| `model_version::P2` | `P2-20260801` | Next-gen P series, quad output. Preview |
+| `model_version::P2` | `P2-20260801` | Next-gen P series, native quad output |
 
 `quad` is accepted only by `model_version::P2` within the P series — sending it with `P1` returns a `400`. P1 also rejects `smart_low_poly`, `generate_parts`, and `geometry_quality`. Enabling `quad` also forces the output format to **FBX** instead of GLB, so derive the file extension from `model_url` rather than assuming `.glb` — use `downloaded.filename(name)` for that.
 
@@ -394,10 +393,10 @@ OutputFormat::Fbx;                 // serializes as "FBX"
 
 | Module | Used by | Notes |
 | --- | --- | --- |
-| `texture_version::{V3_5, V3_0, V2_5}` | `texture_version` on the generation endpoints, `model` on `texture_model` | `texture_quality::FAST` and `delight` require `V3_5` |
+| `texture_version::{V3_5, V3_0}` | `texture_version` on the generation endpoints, `model` on `texture_model` | Server default V3.5; V3.0 now runs as V3.5 |
 | `rig_model::{V1_0, V2_5, V3_0}` | `rig_model` | `rig_model` sends `V3_0` when `model` is unset. Only V3.0 accepts `RigType::Others` and the `ActorCore` / `Unity` / `Unreal` / `Vrm` specs |
 | `decimate_model::{V1_0, V2_0, V3_0}` | `decimate_mesh` | Server default V2.0; `smart_uv` requires V3.0 |
-| `segment_model::{V1, V2}` | `segment_mesh` | `segmentation_granularity`, `split_by_connectivity` and `ref_image` require V2 (beta) |
+| `segment_model::V2` | `segment_mesh` | Server default |
 | `completion_mode::{AI_COMPLETION, QUICK_CAP}` | `complete_mesh` | AI completion (default) or a fast cap of open boundaries |
 | `fbx_preset::{BLENDER, MAX_3DS, MIXAMO, BAKE_SCALE}` | `convert_model` | FBX compatibility profile |
 
@@ -435,7 +434,7 @@ Used by `text_to_image` and `image_to_image`.
 
 A few parameters are model-specific: `quality` is accepted only by `chat_image_2` and the 2.5 models (other models reject the request), `background` only by the 2.5 models, and `aspect_ratio` only by the banana models — seedream and chat_image size their output through `size` instead.
 
-`chat_image_1` and `chat_image_1.5` are omitted deliberately: they retire on 2026-10-23 and 2026-12-01 respectively. Pass them as a raw string if you still need them during migration.
+`chat_image_1` and `chat_image_1.5` are omitted: they were retired on 2026-10-23 and 2026-12-01.
 
 ---
 

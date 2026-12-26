@@ -65,12 +65,13 @@ pub struct TextToModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub export_orientation: Option<String>,
     /// Texture model; see the [`texture_version`](crate::constants::texture_version)
-    /// constants. The server picks the default for `model` when unset.
+    /// constants. The server defaults to
+    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture_version: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
-    /// `true`; it only takes effect with
-    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
+    /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
+    /// is requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,12 +137,13 @@ pub struct ImageToModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub export_orientation: Option<String>,
     /// Texture model; see the [`texture_version`](crate::constants::texture_version)
-    /// constants. The server picks the default for `model` when unset.
+    /// constants. The server defaults to
+    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture_version: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
-    /// `true`; it only takes effect with
-    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
+    /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
+    /// is requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -222,12 +224,13 @@ pub struct MultiviewToModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub export_orientation: Option<String>,
     /// Texture model; see the [`texture_version`](crate::constants::texture_version)
-    /// constants. The server picks the default for `model` when unset.
+    /// constants. The server defaults to
+    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture_version: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
-    /// `true`; it only takes effect with
-    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
+    /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
+    /// is requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(flatten)]
@@ -357,8 +360,9 @@ pub struct ImageToImageParams {
     pub input: Option<FileInput>,
     /// Multiple reference images, referenced from `prompt` as `image[1]`,
     /// `image[2]` and so on. The ceiling depends on the model: 4 for
-    /// seedream, 10 for banana, 16 for chat_image. Mutually exclusive with
-    /// `input`.
+    /// seedream, 10 for banana, 16 for chat_image. Only URLs and
+    /// `file_token`s work here; a `task_id` must go in `input`. Mutually
+    /// exclusive with `input`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inputs: Option<Vec<FileInput>>,
     /// The edit instruction. Required unless `template` is set.
@@ -432,7 +436,8 @@ impl ImageToMultiviewParams {
 /// `POST /v3/generation/image-to-splat`
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ImageToSplatParams {
-    /// A `file_token` or URL of a PNG, JPEG or WebP image.
+    /// A `file_token` or URL of a PNG, JPEG or WebP image, or the `task_id`
+    /// of an earlier image generation task.
     pub input: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_seed: Option<i64>,
@@ -453,10 +458,8 @@ impl ImageToSplatParams {
 /// previously generated multiview set.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct EditMultiviewParams {
-    /// The `task_id` of an earlier successful image-to-multiview or
-    /// edit-multiview task. The API documents `file_token` and URL inputs
-    /// too, but the service currently rejects anything that is not a
-    /// `task_id`.
+    /// The `task_id` of an earlier successful image-to-multiview task;
+    /// nothing else is accepted.
     pub input: FileInput,
     /// 1 to 4 per-view edit instructions.
     pub prompts: Vec<MultiviewPrompt>,
@@ -484,7 +487,7 @@ pub struct TextureModelParams {
     pub input: String,
     /// Texture model; see the [`texture_version`](crate::constants::texture_version)
     /// constants. The server defaults to
-    /// [`texture_version::V3_0`](crate::constants::texture_version::V3_0).
+    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// Guides the new texture. May be omitted for models generated by
@@ -504,8 +507,8 @@ pub struct TextureModelParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub texture_alignment: Option<String>,
     /// Removes baked-in lighting from the texture. The server defaults to
-    /// `true`; it only takes effect with
-    /// [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
+    /// `true` when [`texture_version::V3_5`](crate::constants::texture_version::V3_5)
+    /// is requested explicitly, and to `false` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delight: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -626,9 +629,8 @@ impl ConvertModelParams {
 
 /// `POST /v3/mesh/segment`
 ///
-/// `segmentation_granularity`, `split_by_connectivity` and `ref_image` only
-/// take effect with [`segment_model::V2`](crate::constants::segment_model::V2);
-/// when `ref_image` is set the other two are ignored.
+/// When `ref_image` is set, `segmentation_granularity` and
+/// `split_by_connectivity` are ignored.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SegmentMeshParams {
     pub input: String,
@@ -673,7 +675,7 @@ pub const IDENTITY_TRANSFORM: [f64; 16] = [
 pub struct SmartSegmentParams {
     /// See the [`seg_type`](crate::constants::seg_type) constants.
     pub seg_type: String,
-    /// A `file_token` or URL: a PNG, JPEG or WebP image for
+    /// A `file_token`, URL or `task_id`: a PNG, JPEG or WebP image for
     /// [`seg_type::IMAGE`](crate::constants::seg_type::IMAGE), or a GLB
     /// model for [`seg_type::MODEL`](crate::constants::seg_type::MODEL).
     pub input: String,

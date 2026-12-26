@@ -189,10 +189,15 @@ pub mod rig_model {
 
 /// Texture models, selectable via `texture_version` on the 3D generation
 /// endpoints and via `model` on `POST /v3/models/texture`.
-/// [`texture_quality::FAST`] and `delight` require [`texture_version::V3_5`].
+/// The server defaults to [`texture_version::V3_5`].
 pub mod texture_version {
     pub const V3_5: &str = "v3.5-20260815";
+    /// Still accepted, but the server runs it as [`V3_5`].
     pub const V3_0: &str = "v3.0-20250812";
+    #[deprecated(
+        since = "0.5.1",
+        note = "retired by Tripo3D on 2026-12-01; requests fail with code 2015"
+    )]
     pub const V2_5: &str = "v2.5-20250123";
 }
 
@@ -206,10 +211,12 @@ pub mod decimate_model {
 }
 
 /// `model` values accepted by `POST /v3/mesh/segment`. The server defaults
-/// to [`segment_model::V1`]; `segmentation_granularity`,
-/// `split_by_connectivity` and `ref_image` require [`segment_model::V2`]
-/// (beta).
+/// to [`segment_model::V2`].
 pub mod segment_model {
+    #[deprecated(
+        since = "0.5.1",
+        note = "retired by Tripo3D on 2026-12-01; requests fail with code 2015"
+    )]
     pub const V1: &str = "v1.0-20250506";
     pub const V2: &str = "v2.0-20260430";
 }
@@ -281,20 +288,23 @@ impl fmt::Display for AnimOutFormat {
 pub mod model_version {
     pub const H3_1: &str = "v3.1-20260211";
     pub const H3_0: &str = "v3.0-20250812";
+    #[deprecated(
+        since = "0.5.1",
+        note = "retired by Tripo3D on 2026-12-01; requests fail with code 2015"
+    )]
     pub const H2_5: &str = "v2.5-20250123";
     pub const P1: &str = "P1-20260311";
-    /// Next-generation P series. The only model that accepts `quad`, and
-    /// unlike P1 it supports face limits up to 50,000 triangles (25,000
-    /// with `quad`). Preview.
+    /// Next-generation P series. The only P-series model that accepts
+    /// `quad`, and unlike P1 it supports face limits up to 50,000 triangles
+    /// (25,000 with `quad`).
     pub const P2: &str = "P2-20260801";
 }
 
 /// `model` values accepted by `POST /v3/generation/text-to-image` and
 /// `POST /v3/generation/image-to-image`.
 ///
-/// `chat_image_1` and `chat_image_1.5` are omitted deliberately — they
-/// retire on 2026-10-23 and 2026-12-01 respectively. Pass them as a raw
-/// string during migration if you still need them.
+/// `chat_image_1` and `chat_image_1.5` are omitted: they were retired on
+/// 2026-10-23 and 2026-12-01.
 pub mod image_model {
     /// The text-to-image default; image-to-image rejects it.
     pub const SEEDREAM_V4: &str = "seedream_v4";
@@ -393,17 +403,14 @@ pub mod export_orientation {
 
 /// `texture_quality` levels for 3D generation and re-texturing.
 pub mod texture_quality {
-    /// Requires [`texture_version::V3_5`](crate::constants::texture_version::V3_5);
-    /// other texture models reject it with code 1004 rather than falling back.
+    /// Runs on [`texture_version::V3_5`](crate::constants::texture_version::V3_5).
     pub const FAST: &str = "fast";
     pub const STANDARD: &str = "standard";
     pub const DETAILED: &str = "detailed";
     pub const EXTREME: &str = "extreme";
 }
 
-/// `geometry_quality` levels for 3D generation. Only effective for model
-/// versions >= [`model_version::H3_0`]; do not send it with
-/// [`model_version::H2_5`].
+/// `geometry_quality` levels for 3D generation. Only the H series accepts it.
 pub mod geometry_quality {
     pub const STANDARD: &str = "standard";
     pub const DETAILED: &str = "detailed";
