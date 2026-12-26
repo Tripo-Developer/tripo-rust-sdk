@@ -7,7 +7,7 @@ The official, async **Rust SDK** for the [Tripo3D v3 API](https://developers.tri
 - Built on `tokio` + `reqwest` (rustls, no OpenSSL dependency).
 - Strongly-typed request/response models via `serde`.
 - Automatic retries on transient network / 5xx errors, honoring `Retry-After`.
-- A rich `Error` enum (`Error::Api`, `Error::Task`, `Error::Timeout`, `Error::Request`, …).
+- A rich `Error` enum (`Error::Api`, `Error::Chat`, `Error::Task`, `Error::Timeout`, `Error::Request`, …).
 - `wait_for_task` / `wait_for_task_with_progress` pollers.
 - Sibling SDK to [`tripo3d-sdk-js`](../tripo3d-sdk-js) and [`tripo3d-sdk-go`](../tripo3d-sdk-go) — same API surface, idiomatic per language.
 
@@ -136,6 +136,14 @@ Every generation method returns a `task_id` (`String`). Use `wait_for_task()` / 
 | `rig_check(params)` | `POST /animations/rig-check` | Detect whether a model is riggable |
 | `rig_model(params)` | `POST /animations/rig` | Attach a skeleton (sends `rig_model::V3_0` when `model` is unset) |
 | `retarget_animation(params)` | `POST /animations/retarget` | Apply preset animations |
+
+### Chat
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `create_chat_completion(params)` | `POST /openai/chat/completions` | Chat with a language model; see [Chat with language models](#chat-with-language-models) |
+| `stream_chat_completion(params, on_chunk)` | `POST /openai/chat/completions` | Same, streamed; returns the assembled reply |
+| `list_chat_models()` | `GET /openai/models` | List the language models available |
 
 ### Utility
 
@@ -349,6 +357,8 @@ match client.text_to_model(params).await {
     Err(Error::Api { code, message, suggestion, request_id, .. }) => {
         eprintln!("API error {code}: {message:?} — {suggestion:?} (request_id={request_id:?})");
     }
+    // Only from the chat methods.
+    Err(Error::Chat { code, message, .. }) => eprintln!("Chat error {code:?}: {message}"),
     Err(Error::Task { task }) => {
         eprintln!("Task {} failed: {:?}", task.task_id, task.error_message);
     }
@@ -415,6 +425,71 @@ match webhook::verify_webhook(&body, signature, &secret, WebhookOptions::default
 from now, to stop replays. Failed deliveries are retried, so use the
 `Tripo-Webhook-Delivery` header (`webhook::DELIVERY_HEADER`) to drop
 duplicates.
+
+## Chat with language models
+
+`create_chat_completion` and `stream_chat_completion` talk to language models from OpenAI, Anthropic, Google and others through Tripo's OpenAI-compatible endpoint, paid with the same credits. `list_chat_models` lists the models available.
+
+```rust
+use tripo3d_sdk::{ChatCompletionParams, ChatMessage};
+
+let mut params = ChatCompletionParams {
+    max_completion_tokens: Some(512),
+    ..ChatCompletionParams::new(
+        "gpt-4.1-mini", // any ID from list_chat_models
+        vec![
+            ChatMessage::system("You write prompts for a 3D generator."),
+            ChatMessage::user("A prompt for a treasure chest, please."),
+        ],
+    )
+};
+let reply = client
+    .stream_chat_completion(params.clone(), |chunk| print!("{}", chunk.text()))
+    .await?;
+println!("\n{:?}, task {:?}", reply.usage, reply.task_id);
+
+// To continue, append the reply and the next question.
+params.messages.push(reply.choices[0].message.clone());
+params.messages.push(ChatMessage::user("Make it low-poly."));
+```
+
+Messages can carry images, and the model can call your functions:
+
+```rust
+use serde_json::json;
+use tripo3d_sdk::{ChatCompletionParams, ChatContentPart, ChatMessage, ChatTool};
+
+let mut params = ChatCompletionParams {
+    tools: vec![ChatTool::function(
+        "generate_model",
+        "Generate a 3D model from a text prompt",
+        json!({ "type": "object", "properties": { "prompt": { "type": "string" } }, "required": ["prompt"] }),
+    )],
+    ..ChatCompletionParams::new(
+        "gpt-4.1-mini",
+        vec![ChatMessage::user(vec![
+            ChatContentPart::text("Generate a chair like this one."),
+            ChatContentPart::image("https://example.com/chair.png"),
+        ])],
+    )
+};
+let reply = client.create_chat_completion(params.clone()).await?;
+let message = reply.choices[0].message.clone();
+params.messages.push(message.clone());
+for call in &message.tool_calls {
+    let result = run_tool(&call.function.name, &call.function.arguments); // arguments is JSON text and may be invalid
+    params.messages.push(ChatMessage::tool(&call.id, result));
+}
+let answer = client.create_chat_completion(params).await?;
+```
+
+- **Billing** is by tokens, reasoning tokens included. The credits for `max_completion_tokens` (4096 if unset) are reserved up front and the unused part is released, so a low balance can reject a request that would have cost little; a smaller limit reserves less. Set too low, a reasoning model may use it up before writing any text.
+- **Time limits**: the server ends `create_chat_completion` after 60 seconds and `stream_chat_completion` after 300, so stream long replies. Stopping a stream early doesn't cancel the charge for what was generated.
+- **Images and files** go in user messages only. `ChatContentPart::image` takes a public URL or a `data:` URI, `ChatContentPart::file` a `data:` URI; `file_token`s don't work here. A request can be up to 4 MiB.
+- **Labels** (`metadata`, `external_task_id`) are not supported. Use the reply's `task_id` to find the call in your usage records.
+- **Errors** are `Error::Chat`, whose `code` is a string.
+
+You can also point any OpenAI client at `<base URL>/openai` with your Tripo API key.
 
 ## OpenAI-compatible image API
 
@@ -530,6 +605,7 @@ Source tree:
 src/
   lib.rs         # public exports
   client.rs      # TripoClient — all API methods
+  chat.rs        # chat types, methods & stream assembly
   http.rs        # reqwest wrapper with retry + envelope parsing
   error.rs       # Error enum
   constants.rs   # enums (TaskStatus, Animation, RigType, …)

@@ -19,6 +19,7 @@
 //! # }
 //! ```
 
+pub mod chat;
 mod client;
 pub mod constants;
 mod error;
@@ -28,17 +29,22 @@ pub mod webhook;
 
 mod http;
 
+pub use chat::{
+    ChatChunk, ChatCompletion, ChatCompletionParams, ChatContent, ChatContentPart, ChatMessage,
+    ChatModel, ChatTool, ChatToolCall, ChatUsage,
+};
 pub use client::{
     ClientOptions, DownloadedModel, TripoClient, UsageHistoryOptions, UsageOptions, WaitOptions,
     MAX_LIST_TASKS, MAX_USAGE_LIMIT,
 };
 pub use constants::{
-    aspect_ratio, completion_mode, decimate_model, depth_kind, export_orientation, fbx_preset,
-    geometry_quality, image_background, image_format, image_model, image_quality, image_template,
-    model_version, orientation, rig_model, scale_mode, seg_type, segment_mask_reply, segment_model,
-    segmentation_granularity, segmentation_mode, smart_segment_granularity, texture_alignment,
-    texture_packaging, texture_quality, texture_version, view, AnimOutFormat, Animation,
-    OutputFormat, RigSpec, RigType, TaskStatus, TextureFormat, DEFAULT_BASE_URL,
+    aspect_ratio, chat_error, completion_mode, decimate_model, depth_kind, export_orientation,
+    fbx_preset, geometry_quality, image_background, image_format, image_model, image_quality,
+    image_template, model_version, orientation, rig_model, scale_mode, seg_type,
+    segment_mask_reply, segment_model, segmentation_granularity, segmentation_mode,
+    smart_segment_granularity, texture_alignment, texture_packaging, texture_quality,
+    texture_version, view, AnimOutFormat, Animation, OutputFormat, RigSpec, RigType, TaskStatus,
+    TextureFormat, DEFAULT_BASE_URL,
 };
 pub use error::{Error, Result};
 pub use models::{

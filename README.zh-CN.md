@@ -7,7 +7,7 @@ Tripo 官方异步 **Rust SDK**，用于访问 [Tripo3D v3 API](https://develope
 - 基于 `tokio` + `reqwest`（使用 rustls，无需 OpenSSL）。
 - 通过 `serde` 提供强类型的请求 / 响应模型。
 - 对瞬态网络错误 / 5xx 自动重试，支持 `Retry-After`。
-- 丰富的 `Error` 枚举（`Error::Api`、`Error::Task`、`Error::Timeout`、`Error::Request`……）。
+- 丰富的 `Error` 枚举（`Error::Api`、`Error::Chat`、`Error::Task`、`Error::Timeout`、`Error::Request`……）。
 - `wait_for_task` / `wait_for_task_with_progress` 轮询器。
 - 与 [`tripo3d-sdk-js`](../tripo3d-sdk-js)、[`tripo3d-sdk-go`](../tripo3d-sdk-go) 是同源姊妹 SDK —— API 能力一致，各自遵循语言惯例。
 
@@ -132,6 +132,14 @@ pub struct ClientOptions {
 | `rig_check(params)` | `POST /animations/rig-check` | 检查模型是否可绑骨、推荐骨骼类型 |
 | `rig_model(params)` | `POST /animations/rig` | 自动绑骨（未设置 `model` 时发送 `rig_model::V3_0`） |
 | `retarget_animation(params)` | `POST /animations/retarget` | 应用预设动画 |
+
+### 对话
+
+| 方法 | 端点 | 说明 |
+| --- | --- | --- |
+| `create_chat_completion(params)` | `POST /openai/chat/completions` | 与大语言模型对话；见[与大语言模型对话](#与大语言模型对话) |
+| `stream_chat_completion(params, on_chunk)` | `POST /openai/chat/completions` | 同上，流式输出，最后返回拼好的完整回复 |
+| `list_chat_models()` | `GET /openai/models` | 列出可用的大语言模型 |
 
 ### 工具
 
@@ -347,6 +355,8 @@ match client.text_to_model(params).await {
     Err(Error::Api { code, message, suggestion, request_id, .. }) => {
         eprintln!("API 错误 {code}：{message:?} — {suggestion:?}（request_id={request_id:?}）");
     }
+    // 只有对话方法会返回
+    Err(Error::Chat { code, message, .. }) => eprintln!("对话错误 {code:?}：{message}"),
     Err(Error::Task { task }) => {
         eprintln!("任务 {} 失败：{:?}", task.task_id, task.error_message);
     }
@@ -410,6 +420,71 @@ match webhook::verify_webhook(&body, signature, &secret, WebhookOptions::default
 ```
 
 `verify_webhook` 还会拒绝时间戳与当前时间相差超过 5 分钟的推送，以防重放。推送失败会重试，所以请用 `Tripo-Webhook-Delivery` 请求头（`webhook::DELIVERY_HEADER`）去重。
+
+## 与大语言模型对话
+
+`create_chat_completion` 和 `stream_chat_completion` 通过 Tripo 的 OpenAI 兼容接口调用 OpenAI、Anthropic、Google 等厂商的大语言模型，用同一份积分付费。可用模型用 `list_chat_models` 查询。
+
+```rust
+use tripo3d_sdk::{ChatCompletionParams, ChatMessage};
+
+let mut params = ChatCompletionParams {
+    max_completion_tokens: Some(512),
+    ..ChatCompletionParams::new(
+        "gpt-4.1-mini", // any ID from list_chat_models
+        vec![
+            ChatMessage::system("你为 3D 生成器写提示词。"),
+            ChatMessage::user("写一条宝箱的提示词。"),
+        ],
+    )
+};
+let reply = client
+    .stream_chat_completion(params.clone(), |chunk| print!("{}", chunk.text()))
+    .await?;
+println!("\n{:?}, task {:?}", reply.usage, reply.task_id);
+
+// 继续对话时，把回复和下一个问题追加进去。
+params.messages.push(reply.choices[0].message.clone());
+params.messages.push(ChatMessage::user("改成低多边形风格。"));
+```
+
+消息里可以带图片，模型也可以调用你的函数：
+
+```rust
+use serde_json::json;
+use tripo3d_sdk::{ChatCompletionParams, ChatContentPart, ChatMessage, ChatTool};
+
+let mut params = ChatCompletionParams {
+    tools: vec![ChatTool::function(
+        "generate_model",
+        "Generate a 3D model from a text prompt",
+        json!({ "type": "object", "properties": { "prompt": { "type": "string" } }, "required": ["prompt"] }),
+    )],
+    ..ChatCompletionParams::new(
+        "gpt-4.1-mini",
+        vec![ChatMessage::user(vec![
+            ChatContentPart::text("照这张图生成一把椅子。"),
+            ChatContentPart::image("https://example.com/chair.png"),
+        ])],
+    )
+};
+let reply = client.create_chat_completion(params.clone()).await?;
+let message = reply.choices[0].message.clone();
+params.messages.push(message.clone());
+for call in &message.tool_calls {
+    let result = run_tool(&call.function.name, &call.function.arguments); // arguments 是 JSON 文本，可能不合法
+    params.messages.push(ChatMessage::tool(&call.id, result));
+}
+let answer = client.create_chat_completion(params).await?;
+```
+
+- **计费**：按 token 计费，推理 token 也算。请求开始时会按 `max_completion_tokens`（未设置时为 4096）预扣积分，用不完的部分会退回。所以余额较低时，实际花费很少的请求也可能被拒绝，调小这个值可以减少预扣。但设得太小，推理模型可能还没输出文字就用完了额度。
+- **时限**：`create_chat_completion` 最长 60 秒，`stream_chat_completion` 最长 300 秒，长回复请用流式。提前中断流式请求，已生成的部分仍会计费。
+- **图片和文件**：只能放在 user 消息里。`ChatContentPart::image` 接受公网 URL 或 `data:` URI，`ChatContentPart::file` 只接受 `data:` URI，都不支持 `file_token`。请求体最大 4 MiB。
+- **标签**：不支持 `metadata` 和 `external_task_id`。可以用返回的 `task_id` 在用量记录里找到这次调用。
+- **错误**：类型是 `Error::Chat`，其中的 `code` 是字符串。
+
+也可以把任意 OpenAI 客户端指向 `<base URL>/openai`，用你的 Tripo API Key 调用。
 
 ## OpenAI 兼容的图像接口
 
@@ -521,6 +596,7 @@ cargo test      # 完全 hermetic —— 用 wiremock 模拟 HTTP 层，无需�
 src/
   lib.rs         # 公共导出
   client.rs      # TripoClient —— 所有 API 方法
+  chat.rs        # 对话的类型、方法与流式拼装
   http.rs        # reqwest 封装（重试 + envelope 解析）
   error.rs       # Error 枚举
   constants.rs   # 枚举（TaskStatus、Animation、RigType……）

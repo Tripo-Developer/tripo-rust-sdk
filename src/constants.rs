@@ -553,3 +553,16 @@ pub enum TextureFormat {
     #[serde(rename = "WEBP")]
     Webp,
 }
+
+/// `code` values of an [`Error::Chat`](crate::Error::Chat).
+pub mod chat_error {
+    pub const MODEL_NOT_FOUND: &str = "model_not_found";
+    /// The balance does not cover the credits reserved for the request.
+    /// Lowering `max_completion_tokens` reserves less.
+    pub const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
+    pub const RATE_LIMIT: &str = "rate_limit_exceeded";
+    pub const CONTENT_POLICY: &str = "content_policy_violation";
+    /// The model provider failed; the request is refunded in full.
+    pub const UPSTREAM: &str = "upstream_error";
+    pub const UPSTREAM_TIMEOUT: &str = "upstream_timeout";
+}

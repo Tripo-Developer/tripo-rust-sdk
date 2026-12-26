@@ -142,7 +142,7 @@ impl DownloadedModel {
 }
 
 pub struct TripoClient {
-    http: HttpClient,
+    pub(crate) http: HttpClient,
 }
 
 impl TripoClient {

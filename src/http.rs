@@ -69,6 +69,9 @@ pub(crate) struct RequestOptions<'a> {
     pub timeout: Option<Duration>,
     /// Marks a non-GET request that is safe to replay.
     pub idempotent: bool,
+    /// Expects errors in the OpenAI format and returns them as
+    /// [`Error::Chat`]. A response is then always a success.
+    pub openai: bool,
 }
 
 impl HttpClient {
@@ -136,9 +139,18 @@ impl HttpClient {
         &self,
         path: &str,
         opts: RequestOptions<'_>,
+        on_event: impl FnMut(&str, &str) -> Option<Result<T>>,
+    ) -> Result<T> {
+        let response = self.execute(Method::POST, path, opts).await?;
+        self.read_events(response, on_event).await
+    }
+
+    /// The second half of [`HttpClient::request_events`].
+    pub async fn read_events<T: DeserializeOwned>(
+        &self,
+        mut response: reqwest::Response,
         mut on_event: impl FnMut(&str, &str) -> Option<Result<T>>,
     ) -> Result<T> {
-        let mut response = self.execute(Method::POST, path, opts).await?;
         let status = response.status().as_u16();
         let is_stream = response
             .headers()
@@ -183,6 +195,15 @@ impl HttpClient {
             }
         }
         if is_stream {
+            // The last event may lack the blank line that ends it.
+            if let Some(part) = String::from_utf8_lossy(&buffer).strip_prefix("data:") {
+                data.push_str(part.trim());
+            }
+            if !data.is_empty() {
+                if let Some(result) = on_event(&event, &data) {
+                    return result;
+                }
+            }
             return Err(interrupted(
                 "the event stream ended without a result".into(),
                 None,
@@ -310,7 +331,7 @@ impl HttpClient {
         Ok(())
     }
 
-    async fn execute(
+    pub async fn execute(
         &self,
         method: Method,
         path: &str,
@@ -340,12 +361,19 @@ impl HttpClient {
                         return Ok(response);
                     }
                     let safety = classify_status(status);
+                    if opts.openai {
+                        let retry_after = retry_after(&response);
+                        let error = openai_error(response, safety, idempotent).await;
+                        // Waiting does not refill an empty balance.
+                        let hopeless = matches!(&error, Error::Chat { code: Some(c), .. } if c == "insufficient_quota");
+                        if can_retry(safety, idempotent) && attempt < total_attempts && !hopeless {
+                            tokio::time::sleep(backoff(attempt, retry_after)).await;
+                            continue;
+                        }
+                        return Err(error);
+                    }
                     if can_retry(safety, idempotent) && attempt < total_attempts {
-                        let retry_after = response
-                            .headers()
-                            .get(reqwest::header::RETRY_AFTER)
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|s| s.parse::<f64>().ok());
+                        let retry_after = retry_after(&response);
                         tokio::time::sleep(backoff(attempt, retry_after)).await;
                         continue;
                     }
@@ -388,6 +416,71 @@ impl HttpClient {
             }
         }
     }
+}
+
+pub(crate) fn header(response: &reqwest::Response, name: &str) -> Option<String> {
+    let value = response.headers().get(name)?.to_str().ok()?;
+    Some(value.to_string())
+}
+
+fn retry_after(response: &reqwest::Response) -> Option<f64> {
+    header(response, "retry-after")?.parse().ok()
+}
+
+/// Read a failed response of an OpenAI-compatible endpoint.
+async fn openai_error(response: reqwest::Response, safety: RetrySafety, idempotent: bool) -> Error {
+    let status = response.status().as_u16();
+    let request_id = header(&response, "x-request-id");
+    let body = response.bytes().await.unwrap_or_default();
+    if let Some(error) = parse_chat_error(&body, status, request_id) {
+        return error;
+    }
+    // Failures before the chat handler use the regular envelope.
+    if let Err(error @ Error::Api { .. }) = parse_envelope::<serde_json::Value>(&body, Some(status))
+    {
+        return error;
+    }
+    let indeterminate = safety == RetrySafety::Unknown && !idempotent;
+    Error::Request {
+        message: if indeterminate {
+            format!("HTTP {status}; {INDETERMINATE_HINT}")
+        } else {
+            format!("HTTP {status}")
+        },
+        status: Some(status),
+        body: Some(String::from_utf8_lossy(&body).to_string()),
+        source: None,
+        indeterminate,
+    }
+}
+
+/// `None` if `body` is not an OpenAI error object.
+pub(crate) fn parse_chat_error(
+    body: &[u8],
+    status: u16,
+    request_id: Option<String>,
+) -> Option<Error> {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: Detail,
+    }
+    #[derive(serde::Deserialize)]
+    struct Detail {
+        code: Option<String>,
+        #[serde(rename = "type")]
+        error_type: Option<String>,
+        message: Option<String>,
+        param: Option<String>,
+    }
+    let Body { error } = serde_json::from_slice(body).ok()?;
+    Some(Error::Chat {
+        code: error.code,
+        error_type: error.error_type,
+        message: error.message.unwrap_or_default(),
+        param: error.param,
+        status: Some(status),
+        request_id,
+    })
 }
 
 fn is_idempotent_method(method: &Method) -> bool {

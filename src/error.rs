@@ -3,6 +3,7 @@
 //!   Error
 //!   ├── Request   — transport/network/HTTP-status failures
 //!   ├── Api       — well-formed error responses (non-zero `code`)
+//!   ├── Chat      — errors of the chat endpoints (string `code`)
 //!   ├── Task      — task ended in `failed` / `cancelled` / `banned` / `expired`
 //!   ├── Timeout   — `wait_for_task` exceeded its timeout budget
 //!   └── WebhookSignature — a webhook delivery failed verification
@@ -36,6 +37,25 @@ pub enum Error {
         code: i64,
         message: Option<String>,
         suggestion: Option<String>,
+        status: Option<u16>,
+        /// Identifies the failed request; quote it when contacting Tripo3D
+        /// support.
+        request_id: Option<String>,
+    },
+
+    /// An error reported by the chat endpoints, which use the OpenAI error
+    /// format instead of the one behind [`Error::Api`].
+    #[error("Tripo chat error ({}): {message}{}{}", code.as_deref().or(error_type.as_deref()).unwrap_or("unknown"), param.as_deref().map(|p| format!(" (param={p})")).unwrap_or_default(), request_id.as_deref().map(|r| format!(" (request_id={r})")).unwrap_or_default())]
+    Chat {
+        /// A string such as `"model_not_found"`; see
+        /// [`chat_error`](crate::constants::chat_error). Some errors carry
+        /// only an `error_type`.
+        code: Option<String>,
+        error_type: Option<String>,
+        message: String,
+        /// The rejected request field, if any.
+        param: Option<String>,
+        /// 200 when the model failed after streaming had started.
         status: Option<u16>,
         /// Identifies the failed request; quote it when contacting Tripo3D
         /// support.

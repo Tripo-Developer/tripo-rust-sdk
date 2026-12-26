@@ -185,7 +185,7 @@ impl Task {
 
 /// Reads an explicit `null` as the type's default. `#[serde(default)]` alone
 /// only covers a missing key.
-fn null_as_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+pub(crate) fn null_as_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Default + Deserialize<'de>,
